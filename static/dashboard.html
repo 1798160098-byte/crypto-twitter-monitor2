@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Crypto Monitor 管理面板</title>
+<style>
+:root { --bg:#0d1117; --card:#161b22; --border:#30363d; --text:#c9d1d9; --muted:#8b949e; --green:#3fb950; --red:#f85149; --yellow:#d2991d; --blue:#58a6ff; --purple:#bc8cff; }
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,sans-serif; padding:20px; max-width:900px; margin:0 auto; }
+h1 { font-size:22px; margin-bottom:2px; }
+.sub { color:var(--muted); font-size:13px; margin-bottom:16px; }
+.nav { display:flex; gap:2px; margin-bottom:20px; border-bottom:1px solid var(--border); }
+.nav button { padding:10px 20px; border:none; background:none; color:var(--muted); cursor:pointer; font-size:13px; border-bottom:2px solid transparent; transition:all 0.15s; }
+.nav button:hover { color:var(--text); }
+.nav button.active { color:var(--text); border-bottom-color:var(--green); }
+.card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:20px; margin-bottom:16px; }
+.stat-row { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:20px; }
+.stat { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px; text-align:center; }
+.stat .v { font-size:22px; font-weight:bold; }
+.stat .l { font-size:11px; color:var(--muted); margin-top:3px; }
+.v-green { color:var(--green); } .v-red { color:var(--red); } .v-blue { color:var(--blue); } .v-yellow { color:var(--yellow); }
+h3 { font-size:14px; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid var(--border); }
+label { display:block; margin-bottom:14px; font-size:13px; }
+label .lb { display:block; margin-bottom:4px; font-weight:500; }
+input, textarea, select { width:100%; background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:8px 12px; color:var(--text); font-size:13px; }
+textarea { font-family:monospace; font-size:12px; resize:vertical; }
+input:focus, textarea:focus { outline:none; border-color:var(--blue); }
+.btn { padding:8px 16px; border-radius:6px; border:none; cursor:pointer; font-size:13px; transition:opacity 0.15s; }
+.btn:hover { opacity:0.85; }
+.btn-g { background:var(--green); color:#000; }
+.btn-b { background:var(--blue); color:#000; }
+.btn-r { background:var(--red); color:#fff; }
+.btn-y { background:var(--yellow); color:#000; }
+.btn-sm { padding:4px 10px; font-size:12px; }
+.btn-ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
+.row { display:flex; gap:8px; }
+.row input, .row select { flex:1; }
+.tag { display:inline-flex; align-items:center; gap:4px; background:#1a2332; border:1px solid var(--border); border-radius:20px; padding:5px 14px; margin:3px; font-size:13px; }
+.tag .x { cursor:pointer; color:var(--red); font-weight:bold; margin-left:6px; font-size:16px; line-height:1; }
+.tag a { color:var(--blue); text-decoration:none; }
+.log-entry { font-family:monospace; font-size:11px; padding:2px 0; color:var(--muted); border-bottom:1px solid rgba(255,255,255,0.02); }
+.toast { position:fixed; top:20px; right:20px; padding:12px 20px; border-radius:8px; font-size:13px; z-index:999; animation:toastFade 2.5s forwards; pointer-events:none; }
+.toast-ok { background:var(--green); color:#000; }
+.toast-err { background:var(--red); color:#fff; }
+@keyframes toastFade { 0%,75%{opacity:1;transform:translateY(0)} 100%{opacity:0;transform:translateY(-10px)} }
+.help { font-size:11px; color:var(--muted); margin-top:4px; }
+.section { margin-top:20px; padding-top:16px; border-top:1px solid var(--border); }
+.test-result { display:inline-block; margin-left:10px; font-size:12px; padding:3px 8px; border-radius:4px; }
+.test-ok { background:rgba(63,185,80,0.15); color:var(--green); }
+.test-fail { background:rgba(248,81,73,0.15); color:var(--red); }
+.collapsed { display:none; }
+summary { cursor:pointer; color:var(--blue); font-size:13px; }
+</style>
+</head>
+<body>
+
+<h1>📡 Crypto Monitor</h1>
+<div class="sub">Twitter KOL 监控 · n8n 推送 · 实时管理</div>
+
+<div class="stat-row" id="statRow"></div>
+
+<div class="nav">
+  <button onclick="switchTab('accounts')" id="tab-accounts" class="active">📋 账号管理</button>
+  <button onclick="switchTab('cookie')" id="tab-cookie">🍪 Cookie</button>
+  <button onclick="switchTab('settings')" id="tab-settings">⚙️ 设置</button>
+  <button onclick="switchTab('actions')" id="tab-actions">🔧 操作</button>
+  <button onclick="switchTab('log')" id="tab-log">📜 日志</button>
+</div>
+
+<!-- Accounts -->
+<div id="panel-accounts" class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <h3 style="border:none;margin:0;padding:0;">当前监控账号 (<span id="acctCount">0</span>)</h3>
+    <div>
+      <button class="btn btn-sm btn-ghost" onclick="exportConfig()" title="导出配置">📥 导出</button>
+      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('importFile').click()" title="导入配置">📤 导入</button>
+      <input type="file" id="importFile" accept=".json" style="display:none" onchange="importConfig(event)">
+    </div>
+  </div>
+  <div id="accountTags" style="margin:12px 0;min-height:30px;"></div>
+  <div class="row">
+    <input id="newAccount" placeholder="Twitter 用户名（不带 @，支持逗号/空格批量）" onkeydown="if(event.key==='Enter')addAccounts()">
+    <button class="btn btn-g" onclick="addAccounts()">+ 添加</button>
+  </div>
+  <p class="help">可以一次输入多个，用逗号或空格分隔：lubi366, cz_binance, wolfyxbt</p>
+</div>
+
+<!-- Cookie -->
+<div id="panel-cookie" class="card" style="display:none;">
+  <h3>一键粘贴 <span id="cookieQuickStatus"></span></h3>
+  <textarea id="cookiePaste" rows="4" placeholder="从浏览器复制完整 Cookie 字符串粘贴到这里..."></textarea>
+  <div style="margin-top:8px;display:flex;gap:8px;align-items:center;">
+    <button class="btn btn-g" onclick="updateCookieQuick()">🔄 解析并更新</button>
+    <button class="btn btn-b" onclick="testCookie()">🧪 测试 Cookie 有效性</button>
+    <span id="cookieTestResult"></span>
+  </div>
+  <p class="help">浏览器 F12 → Application → Cookies → x.com → 全选复制 Cookie 值</p>
+
+  <div class="section">
+    <h3>手动编辑</h3>
+    <label><span class="lb">auth_token <span style="color:var(--red)">*必填</span></span><input id="ckAuthToken"></label>
+    <label><span class="lb">ct0 (csrf)</span><input id="ckCt0"></label>
+    <button class="btn btn-g" onclick="updateCookieManual()">💾 保存手动修改</button>
+    <span id="cookieManualStatus"></span>
+  </div>
+</div>
+
+<!-- Settings -->
+<div id="panel-settings" class="card" style="display:none;">
+  <h3>推送 & 频率</h3>
+  <label><span class="lb">n8n Webhook URL</span><input id="n8nUrl"></label>
+  <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;">
+    <button class="btn btn-g" onclick="updateN8n()">💾 保存</button>
+    <button class="btn btn-b btn-sm" onclick="testN8n()">🧪 测试连接</button>
+    <span id="n8nTestResult"></span>
+  </div>
+
+  <div class="section">
+    <label><span class="lb">监控间隔（分钟）</span><input id="intervalMin" type="number" min="1" max="1440"></label>
+    <button class="btn btn-g" onclick="updateInterval()">💾 保存</button>
+  </div>
+
+  <div class="section">
+    <h3>GraphQL IDs（高级，一般不用改）</h3>
+    <label><span class="lb">UserByScreenName</span><input id="gqlUser"></label>
+    <label><span class="lb">UserTweets</span><input id="gqlTweets"></label>
+    <button class="btn btn-g" onclick="updateGraphQL()">💾 保存</button>
+  </div>
+</div>
+
+<!-- Actions -->
+<div id="panel-actions" class="card" style="display:none;">
+  <h3>手动操作</h3>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <button class="btn btn-b" onclick="triggerCheck()">▶️ 立刻检查一轮</button>
+    <button class="btn btn-y" onclick="testCookie()">🧪 测试 Cookie</button>
+    <button class="btn btn-y" onclick="testN8n()">🧪 测试 n8n</button>
+    <button class="btn btn-r btn-sm" onclick="clearLog()">🗑 清空日志</button>
+  </div>
+  <div class="section">
+    <h3>最近检查结果</h3>
+    <div id="lastResults" style="font-size:13px;color:var(--muted);">暂无</div>
+  </div>
+</div>
+
+<!-- Log -->
+<div id="panel-log" class="card" style="display:none;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+    <h3 style="border:none;margin:0;padding:0;">实时日志</h3>
+    <button class="btn btn-sm btn-r" onclick="clearLog()">清空</button>
+  </div>
+  <div id="logView" style="max-height:450px;overflow-y:auto;font-size:12px;"></div>
+</div>
+
+<script>
+// ===== State =====
+let rawConfig = {};
+let activeTab = 'accounts';
+
+// ===== Tab Switching =====
+function switchTab(name) {
+  activeTab = name;
+  document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  ['accounts','cookie','settings','actions','log'].forEach(n => {
+    document.getElementById('panel-'+n).style.display = (n === name) ? '' : 'none';
+    document.getElementById('tab-'+n);
+  });
+  if (name === 'accounts') renderAccounts();
+  if (name === 'cookie') fillCookieFields();
+  if (name === 'settings') fillSettings();
+  if (name === 'log') fetchLogs();
+  if (name === 'actions') refreshActions();
+}
+
+// ===== API =====
+async function api(method, path, body) {
+  try {
+    const opts = {method, headers:{'Content-Type':'application/json'}};
+    if (body) opts.body = JSON.stringify(body);
+    const r = await fetch(path, opts);
+    return await r.json();
+  } catch(e) { return {ok:false, error:e.message}; }
+}
+
+function toast(msg, ok=true) {
+  const t = document.createElement('div');
+  t.className = 'toast ' + (ok ? 'toast-ok' : 'toast-err');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+// ===== Stats =====
+async function refreshStats() {
+  const s = await fetch('/api/status').then(r=>r.json());
+  document.getElementById('statRow').innerHTML = `
+    <div class="stat"><div class="v v-blue">${s.account_count}</div><div class="l">监控账号</div></div>
+    <div class="stat"><div class="v v-yellow">${s.interval_minutes}分钟</div><div class="l">检查频率</div></div>
+    <div class="stat"><div class="v" style="color:var(--text);font-size:14px;">${s.last_check||'等待中'}</div><div class="l">上次检查</div></div>
+    <div class="stat"><div class="v ${s.has_cookie?'v-green':'v-red'}">${s.has_cookie?'✅ 已配置':'❌ 未配置'}</div><div class="l">Cookie</div></div>
+  `;
+}
+
+// ===== Accounts =====
+function renderAccounts() {
+  const div = document.getElementById('accountTags');
+  document.getElementById('acctCount').textContent = (rawConfig.accounts||[]).length;
+  if (!rawConfig.accounts || rawConfig.accounts.length === 0) {
+    div.innerHTML = '<span style="color:var(--muted)">暂无账号，在上方添加</span>';
+    return;
+  }
+  div.innerHTML = rawConfig.accounts.map((a,i) => `
+    <span class="tag">
+      @<a href="https://x.com/${a}" target="_blank" rel="noopener">${a}</a>
+      <span class="x" onclick="removeAccount(${i})" title="移除">×</span>
+    </span>
+  `).join('');
+}
+
+async function addAccounts() {
+  const raw = document.getElementById('newAccount').value;
+  const names = raw.split(/[,\s]+/).map(s=>s.trim().replace(/^@/,'')).filter(Boolean);
+  if (names.length === 0) return;
+  const accounts = [...new Set([...(rawConfig.accounts||[]), ...names])];
+  const r = await api('POST','/api/config',{accounts});
+  if (r.ok) { document.getElementById('newAccount').value=''; await loadConfig(); toast(`已添加 ${names.length} 个账号`); }
+  else toast(r.error, false);
+}
+
+async function removeAccount(i) {
+  const accounts = [...(rawConfig.accounts||[])];
+  const name = accounts[i];
+  accounts.splice(i,1);
+  const r = await api('POST','/api/config',{accounts});
+  if (r.ok) { await loadConfig(); toast(`已移除 @${name}`); }
+}
+
+// ===== Cookie =====
+function fillCookieFields() {
+  if (rawConfig.cookies) {
+    document.getElementById('ckAuthToken').value = rawConfig.cookies.auth_token || '';
+    document.getElementById('ckCt0').value = rawConfig.cookies.ct0 || '';
+  }
+}
+
+async function updateCookieQuick() {
+  const str = document.getElementById('cookiePaste').value.trim();
+  if (!str) return toast('请粘贴 Cookie 字符串', false);
+  const r = await api('POST','/api/config/cookie-simple',{cookie_string:str});
+  if (r.ok) {
+    document.getElementById('cookiePaste').value = '';
+    document.getElementById('cookieQuickStatus').innerHTML = '<span class="test-result test-ok">✅ 已更新</span>';
+    setTimeout(()=>document.getElementById('cookieQuickStatus').innerHTML='',3000);
+    await loadConfig();
+    toast('Cookie 已更新');
+  } else toast(r.error, false);
+}
+
+async function updateCookieManual() {
+  const cookies = {
+    auth_token: document.getElementById('ckAuthToken').value.trim(),
+    ct0: document.getElementById('ckCt0').value.trim(),
+  };
+  const merged = {...(rawConfig.cookies||{}), ...cookies};
+  const r = await api('POST','/api/config',{cookies:merged});
+  if (r.ok) {
+    document.getElementById('cookieManualStatus').innerHTML = '<span class="test-result test-ok">✅ 已保存</span>';
+    setTimeout(()=>document.getElementById('cookieManualStatus').innerHTML='',3000);
+    await loadConfig();
+    toast('Cookie 已保存');
+  } else toast(r.error, false);
+}
+
+async function testCookie() {
+  const el = document.getElementById('cookieTestResult');
+  el.innerHTML = '<span style="color:var(--yellow);margin-left:8px;">⏳ 测试中...</span>';
+  try {
+    const r = await fetch('/api/config/raw');
+    const cfg = await r.json();
+    const token = cfg.cookies?.auth_token;
+    if (!token) { el.innerHTML = '<span class="test-result test-fail">❌ 无 auth_token</span>'; return; }
+    // Quick API test - fetch our own user info
+    const gqlId = cfg.graphql_ids?.UserByScreenName || 'IGgvgiOx4QZndDHuD3x9TQ';
+    const url = `https://x.com/i/api/graphql/${gqlId}/UserByScreenName?variables=${encodeURIComponent(JSON.stringify({screen_name:"guoguoguo428",withSafetyModeUserFields:false}))}&features=${encodeURIComponent(JSON.stringify({hidden_profile_likes_enabled:false,hidden_profile_subscriptions_enabled:false,responsive_web_graphql_exclude_directive_enabled:true,verified_phone_label_enabled:false,subscriptions_verification_info_verified_since_enabled:true,highlights_tweets_tab_ui_enabled:true,creator_subscriptions_tweet_preview_api_enabled:true,responsive_web_graphql_skip_user_profile_image_extensions_enabled:false,responsive_web_graphql_timeline_navigation_enabled:true}))}`;
+    const resp = await fetch('/api/proxy-test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,token})});
+    const result = await resp.json();
+    if (result.ok) {
+      el.innerHTML = `<span class="test-result test-ok">✅ 有效 — @${result.screen_name||'?'} (ID: ${result.rest_id||'?'})</span>`;
+    } else {
+      el.innerHTML = `<span class="test-result test-fail">❌ ${result.error||'Cookie 失效'}</span>`;
+    }
+  } catch(e) {
+    el.innerHTML = `<span class="test-result test-fail">❌ 测试失败: ${e.message}</span>`;
+  }
+}
+
+// ===== Settings =====
+function fillSettings() {
+  document.getElementById('n8nUrl').value = rawConfig.n8n_webhook_url || '';
+  document.getElementById('intervalMin').value = rawConfig.interval_minutes || 12;
+  document.getElementById('gqlUser').value = rawConfig.graphql_ids?.UserByScreenName || '';
+  document.getElementById('gqlTweets').value = rawConfig.graphql_ids?.UserTweets || '';
+}
+
+async function updateN8n() {
+  const r = await api('POST','/api/config',{n8n_webhook_url:document.getElementById('n8nUrl').value.trim()});
+  if (r.ok) toast('n8n URL 已保存');
+}
+
+async function updateInterval() {
+  const v = parseInt(document.getElementById('intervalMin').value);
+  if (v < 1) return toast('间隔不能小于1分钟', false);
+  const r = await api('POST','/api/config',{interval_minutes:v});
+  if (r.ok) toast(`间隔已改为 ${v} 分钟`);
+}
+
+async function updateGraphQL() {
+  const ids = {
+    UserByScreenName: document.getElementById('gqlUser').value.trim(),
+    UserTweets: document.getElementById('gqlTweets').value.trim()
+  };
+  const r = await api('POST','/api/config',{graphql_ids:ids});
+  if (r.ok) toast('GraphQL IDs 已保存');
+}
+
+async function testN8n() {
+  const el = document.getElementById('n8nTestResult');
+  const url = document.getElementById('n8nUrl').value.trim();
+  if (!url) { el.innerHTML = '<span class="test-result test-fail">❌ URL 为空</span>'; return; }
+  el.innerHTML = '<span style="color:var(--yellow);margin-left:8px;">⏳ 测试中...</span>';
+  try {
+    const r = await fetch('/api/proxy-n8n-test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
+    const result = await r.json();
+    if (result.ok) {
+      el.innerHTML = '<span class="test-result test-ok">✅ 连接成功</span>';
+    } else {
+      el.innerHTML = `<span class="test-result test-fail">❌ ${result.error||'连接失败'}</span>`;
+    }
+  } catch(e) {
+    el.innerHTML = `<span class="test-result test-fail">❌ 测试失败: ${e.message}</span>`;
+  }
+}
+
+// ===== Actions =====
+async function refreshActions() {
+  const s = await fetch('/api/status').then(r=>r.json());
+  const div = document.getElementById('lastResults');
+  if (s.last_results && s.last_results.length > 0) {
+    div.innerHTML = s.last_results.map(r=>`
+      <div style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.03);">
+        <strong style="color:var(--blue);">@${r.username}</strong>
+        <span style="color:var(--green);margin-left:8px;">+${r.new_count}条</span>
+        <span style="color:var(--muted);font-size:11px;margin-left:8px;">${(r.latest||'').substring(0,60)}</span>
+      </div>
+    `).join('');
+  } else {
+    div.innerHTML = '<span style="color:var(--muted);">暂无检查结果，等待下一轮或手动触发</span>';
+  }
+}
+
+async function triggerCheck() {
+  const r = await api('POST','/api/run');
+  if (r.ok) toast('检查已触发！');
+}
+
+async function clearLog() {
+  document.getElementById('logView').innerHTML = '';
+}
+
+// ===== Log =====
+async function fetchLogs() {
+  const logs = await fetch('/api/log').then(r=>r.json());
+  document.getElementById('logView').innerHTML = logs.map(l =>
+    `<div class="log-entry">${escapeHtml(l)}</div>`
+  ).join('');
+}
+
+// ===== Import/Export =====
+function exportConfig() {
+  const blob = new Blob([JSON.stringify(rawConfig,null,2)],{type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'crypto-monitor-config.json';
+  a.click();
+  toast('配置已导出');
+}
+
+function importConfig(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async function(ev) {
+    try {
+      const cfg = JSON.parse(ev.target.result);
+      const r = await api('POST','/api/config',cfg);
+      if (r.ok) { await loadConfig(); toast('配置已导入'); }
+      else toast(r.error, false);
+    } catch(err) {
+      toast('JSON 格式错误: '+err.message, false);
+    }
+  };
+  reader.readAsText(file);
+}
+
+// ===== Load =====
+async function loadConfig() {
+  rawConfig = await fetch('/api/config/raw').then(r=>r.json());
+  refreshStats();
+  if (activeTab === 'accounts') renderAccounts();
+  if (activeTab === 'cookie') fillCookieFields();
+  if (activeTab === 'settings') fillSettings();
+  if (activeTab === 'log') fetchLogs();
+  if (activeTab === 'actions') refreshActions();
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ===== Init =====
+loadConfig();
+setInterval(() => {
+  if (activeTab === 'log') fetchLogs();
+  loadConfig();
+}, 10000);
+</script>
+</body>
+</html>
